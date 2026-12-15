@@ -89,7 +89,7 @@ jobs:
               )
               s = s.replace(old5, new5, 1); n += 1
 
-          assert n >= 4, 'only %d patches applied' % n
+          assert n == 5, 'only %d patches applied' % n
           open(p, 'w').write(s)
           print('applied', n, 'patches')
           PYEOF
@@ -112,11 +112,22 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="$KHDR" -DCMAKE_CXX_FLAGS="$KHDR" \
             -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
-            -DGGML_NATIVE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod \
+            -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_CPU_KLEIDIAI=ON \
             -DGGML_VULKAN=ON -DVulkan_INCLUDE_DIR=$GITHUB_WORKSPACE/Vulkan-Headers/include \
             -DGGML_OPENMP=OFF -DGGML_BACKEND_DL=ON \
             -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_SERVER=ON \
             -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+
+      - name: Verify REV02 CMake configuration
+        run: |
+          set -e
+          cache=llama.cpp/build-android/CMakeCache.txt
+          for flag in GGML_CPU_ALL_VARIANTS GGML_CPU_KLEIDIAI GGML_BACKEND_DL GGML_VULKAN LLAMA_BUILD_SERVER; do
+            grep -x "$flag:BOOL=ON" "$cache"
+          done
+          grep -x 'GGML_OPENMP:BOOL=OFF' "$cache"
+          grep -x 'LLAMA_BUILD_UI:BOOL=OFF' "$cache"
+          grep -x 'LLAMA_USE_PREBUILT_UI:BOOL=OFF' "$cache"
 
       - name: Build
         run: cmake --build llama.cpp/build-android -j$(nproc)
@@ -126,6 +137,12 @@ jobs:
           set -e
           mkdir -p dist && cp -a llama.cpp/build-android/bin/. dist/
           cd dist
+          for variant in armv8.0_1 armv8.2_1 armv8.2_2 armv8.6_1 armv9.0_1 armv9.2_1 armv9.2_2; do
+            test -s "libggml-cpu-android_${variant}.so"
+          done
+          test -s libggml-vulkan.so
+          test -s llama-server
+          test -s llama-bench
           for f in lib*.so.*; do [ -e "$f" ] || continue; base="${f%%.so.*}.so"; [ -e "$base" ] || cp -a "$f" "$base"; done
           cd "$GITHUB_WORKSPACE"
           tar czf llama-android-arm64-vulkan.tar.gz -C dist .
@@ -133,6 +150,6 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: llama-android-arm64-vulkan
+          name: llama-android-arm64-vulkan-rev02
           path: llama-android-arm64-vulkan.tar.gz
           retention-days: 30
